@@ -1,5 +1,7 @@
-import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+
+// Supabase-Bibliothek liegt lokal in js/vendor/supabase.js (wird in index.html geladen)
+const { createClient } = window.supabase;
 
 /* =====================================================================
    Konstanten – müssen zu supabase/schema.sql passen
@@ -75,6 +77,7 @@ const ERR = {
   NOT_HOST: 'Nur wer den Raum eröffnet hat, kann starten.',
   NO_BATTLE: 'Dieser Battle wurde nicht gefunden.',
   NOT_AUTH: 'Du bist nicht angemeldet. Lade die Seite neu.',
+  'Could not find the function': 'Lehrkraft: Bitte die neue schema.sql in Supabase ausführen (siehe ANLEITUNG.md).',
   'Anonymous sign-ins are disabled': 'Lehrkraft: Bitte in Supabase „Allow anonymous sign-ins“ aktivieren.',
   'Failed to fetch': 'Keine Verbindung zum Server. Prüfe dein Internet.',
 };
@@ -1004,7 +1007,9 @@ function openSettings() {
       <button class="btn btn-ghost" data-sound>${Sound.on ? '🔇 Ton ausschalten' : '🔊 Ton einschalten'}</button>
       <button class="btn btn-ghost" data-logout>🚪 Abmelden</button>
     </div>
-    <p class="muted small" style="margin-top:14px">Zum Wieder-Anmelden brauchst du deinen Namen und deine PIN.</p>`);
+    <p class="muted small" style="margin-top:14px">Zum Wieder-Anmelden brauchst du deinen Namen und deine PIN.</p>
+    <button class="link-btn danger-link" data-delete>Konto löschen</button>`);
+  $('[data-delete]', m).onclick = openDeleteModal;
   $('[data-mode]', m).onclick = openModeModal;
   $('[data-level]', m).onclick = openLevelModal;
   $('[data-sound]', m).onclick = () => { Sound.toggle(); closeModal(); };
@@ -1013,6 +1018,31 @@ function openSettings() {
     await rpc('ch_logout').catch(() => {});
     location.reload();
   };
+}
+
+// Konto endgültig löschen (mit PIN-Bestätigung)
+function openDeleteModal() {
+  const m = openModal(`
+    <h2>Konto löschen?</h2>
+    <p class="muted">Dein Name, deine Punkte, Erfolge, deine Sammlung und dein Verlauf werden <b>endgültig gelöscht</b>. Das kann nicht rückgängig gemacht werden.</p>
+    <label class="field pin" style="max-width:200px;margin:14px auto 0"><span>Deine PIN zur Bestätigung</span>
+      <input name="pin" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off"></label>
+    <p class="form-error" role="alert"></p>
+    <div class="actions"><button class="btn btn-ghost" data-x>Abbrechen</button><button class="btn btn-danger" data-ok>Endgültig löschen</button></div>`);
+  const pin = $('input[name=pin]', m);
+  pin.addEventListener('input', () => { pin.value = pin.value.replace(/\D/g, '').slice(0, 4); });
+  $('[data-x]', m).onclick = closeModal;
+  $('[data-ok]', m).onclick = async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await rpc('ch_delete_account', { p_pin: pin.value });
+      closeModal();
+      toast('Dein Konto wurde gelöscht. Tschüss! 👋', 2500);
+      setTimeout(() => location.reload(), 2200);
+    } catch (ex) { $('.form-error', m).textContent = errText(ex); btn.disabled = false; }
+  };
+  setTimeout(() => pin.focus(), 300);
 }
 
 /* =====================================================================

@@ -58,6 +58,9 @@ h3 { font-size: 1.15rem; }
 
 /* ---------- Kopfzeile ---------- */
 .banner { max-width: 1100px; margin: 0 auto; padding: 0 clamp(0px, 2vw, 24px); transition: max-width .4s var(--ease-out); }
+/* iPhone-App / Home-Bildschirm: Platz für Statusleiste, Notch und Home-Balken */
+.banner { padding-top: env(safe-area-inset-top); }
+body { padding-bottom: env(safe-area-inset-bottom); }
 body[data-view="lobby"] .banner, body[data-view="result"] .banner { max-width: 820px; }
 .banner img {
   display: block; width: 100%; height: auto; aspect-ratio: 1980 / 538;
@@ -577,7 +580,7 @@ body[data-view="duel"] .view, body[data-view="blitz"] .view, body[data-view="loa
   .levels-wrap { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
-  .banner { padding: 0; }
+  .banner { padding: env(safe-area-inset-top) 0 0; }
   .topbar { margin: 0 0 10px; }
   .tab span { display: none; }
   .tab { font-size: 1.2rem; padding: 10px; }
@@ -666,3 +669,7 @@ body[data-view="duel"] .view, body[data-view="blitz"] .view, body[data-view="loa
 .battle-rank .bn small { color: var(--muted); font-weight: 700; font-size: .78rem; }
 .battle-rank .num { font-family: var(--display); font-size: 1.6rem; color: var(--lav-d); }
 .battle-rank .avatar { width: 38px; height: 38px; border-radius: 12px; font-size: .9rem; }
+
+/* Konto löschen */
+.danger-link { display: block; margin: 10px auto 0; color: var(--bad); font-weight: 700; font-size: .8rem; }
+.btn-danger { background: linear-gradient(135deg, #e07d93, var(--bad)); color: #fff; box-shadow: 0 12px 26px -12px rgba(204,92,116,.8); }
