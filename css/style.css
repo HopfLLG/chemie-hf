@@ -608,3 +608,13 @@ body[data-view="duel"] .view, body[data-view="blitz"] .view, body[data-view="loa
   *, *::before, *::after { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
   .glow { animation: none; }
 }
+
+/* Vorschlag: anderes Thema mitüben */
+.suggest { display: grid; gap: 10px; margin-bottom: 12px; }
+.sg-row { display: grid; grid-template-columns: 40px 1fr; gap: 12px; align-items: start; padding: 12px 14px; border-radius: 18px;
+  background: linear-gradient(135deg, rgba(230,201,160,.35), rgba(255,255,255,.75)); border: 1.5px solid rgba(184,138,78,.35); box-shadow: var(--shadow-s); animation: rowIn .45s var(--ease-out) both; }
+.sg-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: #fff; font-size: 1.2rem; }
+.sg-txt { min-width: 0; color: var(--ink-2); }
+.sg-topic { display: inline-block; margin-left: 2px; padding: 2px 10px; border-radius: 999px; background: #fff; color: var(--lav-d); font-weight: 900; font-size: .88rem; }
+.sg-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.sg-btns .btn-challenge { padding: 8px 14px; font-size: .9rem; }

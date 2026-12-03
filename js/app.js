@@ -500,6 +500,8 @@ function bindLobbyUI() {
   $('#arena-list').onclick = (e) => {
     const b = e.target.closest('[data-challenge]');
     if (b) challenge(b.dataset.challenge);
+    const j = e.target.closest('[data-join]');
+    if (j) joinAndChallenge(j.dataset.join);
     if (e.target.closest('[data-blitz]')) startBlitz();
     if (e.target.closest('[data-mode]')) openModeModal();
   };
@@ -573,7 +575,6 @@ function renderArena() {
   const me = S.me;
   const others = [...S.players.values()].filter((p) => p.id !== me.id && (S.arenaScope === 'all' || p.level_key === me.level_key));
   const list = others.filter((p) => sameMode(p, me));
-  const elsewhere = others.filter((p) => !sameMode(p, me) && S.online.get(p.id)).length;
   $('#arena-title').textContent = me.mode === 'uv' ? 'Wer übt dasselbe Thema?' : 'Wen forderst du heraus?';
   $('#arena-scope').hidden = me.mode === 'stufe';
   $('#mode-banner').innerHTML = `<span>${esc(modeLabel(me.mode, me.mode_uv, me.level_key))}</span>
@@ -606,8 +607,40 @@ function renderArena() {
   }).join('');
   const emptyMsg = `Gerade übt niemand online dasselbe wie du.<br>Sag Bescheid, wählt dasselbe Thema – oder trainier allein:
     <div class="empty-actions"><button class="btn btn-blitz" data-blitz>⚡ Blitz-Runde</button><button class="btn btn-ghost" data-mode>Thema wechseln</button></div>`;
-  const note = elsewhere ? `<p class="muted small arena-note">${plural(elsewhere, 'Person ist', 'Personen sind')} online, übt aber gerade etwas anderes.</p>` : '';
-  $('#arena-list').innerHTML = (onlineCount ? '' : `<div class="empty">${emptyMsg}</div>`) + rows + note;
+  // Niemand online im eigenen Thema? Dann Vorschläge ganz oben, sonst unter der Liste.
+  $('#arena-list').innerHTML = onlineCount ? rows + suggestions() : `<div class="empty">${emptyMsg}</div>` + suggestions() + rows;
+}
+
+// Wer ist online und übt etwas anderes, bei dem ich mitmachen könnte?
+function suggestions() {
+  const me = S.me;
+  const myRank = levelInfo(me.level_key).rank;
+  const joinable = (p) => (p.mode === 'stufe' ? p.level_key === me.level_key
+    : p.mode === 'uv' ? (uvById(p.mode_uv)?.rank ?? 99) <= myRank : p.mode === 'all');
+  const groups = new Map();
+  for (const p of S.players.values()) {
+    if (p.id === me.id || sameMode(p, me) || S.online.get(p.id) !== 'idle' || !joinable(p)) continue;
+    const k = modeKey(p);
+    if (!groups.has(k)) groups.set(k, { mode: p.mode, uv: p.mode_uv, lk: p.level_key, people: [] });
+    groups.get(k).people.push(p);
+  }
+  const list = [...groups.values()].sort((a, b) => b.people.length - a.people.length).slice(0, 3);
+  if (!list.length) return '';
+  const names = (ps) => ps.length === 1 ? `<b>${esc(ps[0].name)}</b> übt` : ps.length === 2 ? `<b>${esc(ps[0].name)}</b> und <b>${esc(ps[1].name)}</b> üben` : `<b>${esc(ps[0].name)}</b> und ${ps.length - 1} weitere üben`;
+  return `<div class="suggest">${list.map((g) => `
+    <div class="sg-row">
+      <span class="sg-icon">💡</span>
+      <div class="sg-txt">Gerade ${names(g.people)} <span class="sg-topic">${esc(modeLabel(g.mode, g.uv, g.lk))}</span>
+        <div class="muted small">Wechsle auf dieses Thema und fordere heraus:</div>
+        <div class="sg-btns">${g.people.slice(0, 3).map((p) => `<button class="btn-challenge" data-join="${p.id}">⚔️ ${esc(p.name)}</button>`).join('')}</div>
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+async function joinAndChallenge(pid) {
+  const p = S.players.get(pid);
+  if (!p || S.out || S.duel || S.run) return;
+  if (await saveMode(p.mode, p.mode === 'uv' ? p.mode_uv : null)) challenge(pid);
 }
 
 function boardRow(p, i, value, meta) {
@@ -828,7 +861,8 @@ async function saveMode(mode, uv) {
     if (S.tab === 'collection') renderCollection();
     Sound.play('go');
     toast(`${modeLabel(mode, uv, S.me.level_key)} – los geht's!`);
-  } catch (e) { toast(errText(e)); }
+    return true;
+  } catch (e) { toast(errText(e)); return false; }
 }
 
 function openModeModal() {
