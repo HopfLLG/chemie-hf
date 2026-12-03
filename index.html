@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#f0efec">
+  <title>CHEMIE-HF · Fachbegriffe-Duell</title>
+  <meta name="description" content="Chemie-Fachbegriffe üben – im Duell, in der Blitz-Runde und in deiner Sammlung">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚗️</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body data-view="loading">
+  <canvas id="bg" aria-hidden="true"></canvas>
+  <div class="glow glow-a" aria-hidden="true"></div>
+  <div class="glow glow-b" aria-hidden="true"></div>
+
+  <header class="banner">
+    <img src="img/header.jpg" srcset="img/header-small.jpg 990w, img/header.jpg 1980w" sizes="(max-width: 1240px) 100vw, 1240px" alt="CHEMIE-HF – wir üben Fachbegriffe" width="1980" height="538">
+  </header>
+
+  <main id="app">
+    <!-- Laden -->
+    <section id="v-loading" class="view is-active">
+      <div class="loader"><div class="flask big"></div><p class="muted">Reaktion läuft…</p></div>
+    </section>
+
+    <!-- Konfiguration fehlt -->
+    <section id="v-config" class="view">
+      <div class="card narrow">
+        <h2>Fast geschafft!</h2>
+        <p>Trage in <code>js/config.js</code> die Supabase-URL und den publishable Key ein (siehe <code>ANLEITUNG.md</code>).</p>
+      </div>
+    </section>
+
+    <!-- Start / Anmeldung -->
+    <section id="v-setup" class="view">
+      <div class="setup-grid">
+        <div class="hero">
+          <p class="hero-claim">Fachbegriffe sicher drauf?<br>Beweis es – <em>im Duell!</em></p>
+          <div class="tile-marquee" id="hero-tiles" aria-hidden="true"></div>
+          <ul class="hero-points">
+            <li><span>⚔️</span><div><b>Live-Duelle</b> – 10 Fragen gegen jemanden aus deiner Stufe oder der ganzen Schule</div></li>
+            <li><span>⚡</span><div><b>Blitz-Runde</b> – 60 Sekunden, Combo-Multiplikator, Wochen-Highscore</div></li>
+            <li><span>🧪</span><div><b>Sammlung</b> – mach alle Begriffe deiner Stufe „stabil“</div></li>
+            <li><span>📝</span><div><b>Klausur in Sicht?</b> Übe genau ein Unterrichtsvorhaben</div></li>
+            <li><span>🏆</span><div><b>Stufen-Cup</b> – welche Stufe sammelt diese Woche die meisten Punkte?</div></li>
+          </ul>
+        </div>
+
+        <div class="card setup-card">
+          <div class="seg" role="tablist">
+            <button class="seg-btn is-on" data-mode="new" role="tab">Neu hier</button>
+            <button class="seg-btn" data-mode="login" role="tab">Ich war schon dabei</button>
+          </div>
+
+          <form id="f-new" class="form" autocomplete="off">
+            <div class="field">
+              <span>Deine Stufe</span>
+              <div class="level-picker" data-for="new"></div>
+            </div>
+            <label class="field">
+              <span>Stufen-Code <small>(bekommst du von deiner Lehrkraft)</small></span>
+              <input name="code" required autocapitalize="off" spellcheck="false" placeholder="z. B. ein Element">
+            </label>
+            <div class="field-row">
+              <label class="field">
+                <span>Dein Name</span>
+                <input name="name" required minlength="2" maxlength="24" placeholder="Vorname + Initiale">
+              </label>
+              <label class="field pin">
+                <span>Geheim-PIN</span>
+                <input name="pin" required inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="••••">
+              </label>
+            </div>
+            <p class="hint">Merke dir Name und PIN – damit kommst du auch auf einem anderen Gerät wieder rein.</p>
+            <button class="btn btn-primary btn-xl" type="submit">Reaktion starten <span aria-hidden="true">→</span></button>
+            <p class="form-error" role="alert"></p>
+          </form>
+
+          <form id="f-login" class="form" autocomplete="off" hidden>
+            <div class="field">
+              <span>Deine Stufe</span>
+              <div class="level-picker" data-for="login"></div>
+            </div>
+            <label class="field">
+              <span>Dein Name</span>
+              <input name="name" required placeholder="So wie bei der Anmeldung">
+            </label>
+            <label class="field pin">
+              <span>Geheim-PIN</span>
+              <input name="pin" required inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="••••">
+            </label>
+            <button class="btn btn-primary btn-xl" type="submit">Weiterspielen <span aria-hidden="true">→</span></button>
+            <p class="form-error" role="alert"></p>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lobby -->
+    <section id="v-lobby" class="view">
+      <header class="topbar">
+        <div class="topbar-actions">
+          <button class="icon-btn" id="btn-sound" title="Ton an/aus" aria-label="Ton an/aus"></button>
+          <button class="icon-btn" id="btn-settings" title="Einstellungen" aria-label="Einstellungen">⚙️</button>
+        </div>
+      </header>
+
+      <div class="lobby-grid">
+        <aside class="me-col">
+          <div class="card me-card" id="me-card"></div>
+        </aside>
+
+        <div class="main-col">
+          <nav class="tabs" role="tablist">
+            <button class="tab is-on" data-tab="arena">⚔️ <span>Arena</span></button>
+            <button class="tab" data-tab="blitz">⚡ <span>Blitz</span></button>
+            <button class="tab" data-tab="board">🏆 <span>Rangliste</span></button>
+            <button class="tab" data-tab="collection">🧪 <span>Sammlung</span></button>
+            <button class="tab" data-tab="badges">🏅 <span>Erfolge</span></button>
+            <button class="tab" data-tab="history">📜 <span>Verlauf</span></button>
+          </nav>
+
+          <div class="tab-panel is-on" data-panel="arena">
+            <div class="panel-head">
+              <div>
+                <h2 id="arena-title">Wen forderst du heraus?</h2>
+                <p class="muted small">Grün = gerade online. Die Zahlen zeigen, was du bei Sieg oder Niederlage bekommst.</p>
+              </div>
+              <div class="seg small scope-seg" id="arena-scope">
+                <button class="seg-btn is-on" data-scope="level">Meine Stufe</button>
+                <button class="seg-btn" data-scope="all">Ganze Schule</button>
+              </div>
+            </div>
+            <div class="mode-banner" id="mode-banner"></div>
+            <div class="player-list" id="arena-list"></div>
+          </div>
+
+          <div class="tab-panel" data-panel="blitz">
+            <div class="blitz-hero card">
+              <div class="blitz-bolt" aria-hidden="true">⚡</div>
+              <div>
+                <h2>Blitz-Runde</h2>
+                <p class="muted">60 Sekunden. So viele Begriffe wie möglich. Fünf richtige in Folge ⇒ <b>×2</b>, zehn in Folge ⇒ <b>×3</b>. Ein Fehler – Combo weg.</p>
+                <div class="blitz-stats" id="blitz-stats"></div>
+                <button class="btn btn-blitz btn-xl" id="btn-blitz">⚡ Los – 60 Sekunden!</button>
+                <p class="muted small" id="blitz-mode-note"></p>
+              </div>
+            </div>
+            <div class="panel-head" style="margin-top:20px"><h2>Wochen-Highscore</h2>
+              <div class="seg small scope-seg" id="blitz-scope">
+                <button class="seg-btn is-on" data-scope="level">Meine Stufe</button>
+                <button class="seg-btn" data-scope="all">Ganze Schule</button>
+              </div>
+            </div>
+            <ol class="board" id="blitz-board"></ol>
+          </div>
+
+          <div class="tab-panel" data-panel="board">
+            <div class="panel-head">
+              <h2 id="board-title">Rangliste</h2>
+              <div class="seg small" id="board-seg">
+                <button class="seg-btn is-on" data-board="level">Meine Stufe</button>
+                <button class="seg-btn" data-board="all">Schule</button>
+                <button class="seg-btn" data-board="week">Diese Woche</button>
+                <button class="seg-btn" data-board="cup">Stufen-Cup</button>
+              </div>
+            </div>
+            <div id="board-wrap">
+              <div class="podium" id="podium"></div>
+              <ol class="board" id="board"></ol>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="collection">
+            <div class="panel-head">
+              <div>
+                <h2>Deine Sammlung</h2>
+                <p class="muted small">Jeder Begriff wird <b>stabil</b>, wenn du ihn 3× richtig hattest. Tippe auf eine Kachel für die Definition.</p>
+              </div>
+              <div class="legend"><span class="lg s0"></span>neu <span class="lg s1"></span>angefangen <span class="lg s3"></span>stabil</div>
+            </div>
+            <div id="collection" class="collection"></div>
+          </div>
+
+          <div class="tab-panel" data-panel="badges">
+            <div class="panel-head"><h2>Erfolge</h2><span class="pill gold" id="badge-count"></span></div>
+            <div class="ach-grid" id="ach-grid"></div>
+            <div class="panel-head" style="margin-top:26px"><h2>Dein Weg zum Gold</h2></div>
+            <div class="levels-wrap">
+              <ol class="ladder" id="ladder"></ol>
+              <div class="card rules">
+                <h3>So gibt's Punkte</h3>
+                <ul>
+                  <li><span class="pill good">+20</span> <span>Sieg im Duell gegen gleiches Element</span></li>
+                  <li><span class="pill good">+10</span> <span>extra für <b>jede Stufe</b>, die dein Gegner im Periodensystem über dir steht</span></li>
+                  <li><span class="pill bad">−10</span> <span>Niederlage gegen gleiches Element (mehr, wenn du gegen Tiefere verlierst)</span></li>
+                  <li><span class="pill gold">+1…3</span> <span>für jede richtige Antwort – immer! Begriffe aus Kl. 9/10/EF <b>+2</b>, aus der Q-Phase <b>+3</b>.</span></li>
+                  <li><span class="pill blitz">⚡</span> <span>Blitz-Runde: dieselben +1…3 pro richtiger Antwort (5 Runden pro Tag zählen)</span></li>
+                </ul>
+                <p class="muted small">Gegen dieselbe Person zählen pro Tag nur 3 Duelle voll. Schnelle Antworten bringen im Duell mehr Duell-Punkte (100 + bis zu 50 Tempo-Bonus).</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="tab-panel" data-panel="history">
+            <div class="panel-head"><h2>Deine letzten Runden</h2></div>
+            <div id="history" class="history"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Duell -->
+    <section id="v-duel" class="view">
+      <div class="duel">
+        <div class="duel-head">
+          <div class="fighter me" id="d-me"></div>
+          <div class="duel-vs">VS</div>
+          <div class="fighter opp" id="d-opp"></div>
+        </div>
+        <div class="duel-tag" id="duel-tag"></div>
+
+        <div class="q-stage" id="q-stage">
+          <div class="q-meta">
+            <span class="q-count" id="q-count">1 / 10</span>
+            <span class="q-dir" id="q-dir"></span>
+          </div>
+          <div class="timer"><div class="timer-fill" id="timer-fill"></div></div>
+          <div class="q-card" id="q-card"><p class="q-prompt" id="q-prompt"></p></div>
+          <div class="options" id="options"></div>
+          <button class="link-btn" id="btn-forfeit">Aufgeben</button>
+        </div>
+
+        <div class="wait-stage" id="wait-stage" hidden>
+          <div class="wait-orb"><div class="flask big"></div></div>
+          <h2>Fertig! 🎉</h2>
+          <p class="muted" id="wait-text">Warte auf deinen Gegner…</p>
+        </div>
+      </div>
+
+      <div class="intro" id="intro" hidden>
+        <div class="intro-side left" id="intro-me"></div>
+        <div class="intro-vs"><span>VS</span></div>
+        <div class="intro-side right" id="intro-opp"></div>
+        <div class="intro-count" id="intro-count"></div>
+      </div>
+    </section>
+
+    <!-- Blitz-Runde -->
+    <section id="v-blitz" class="view">
+      <div class="duel blitz">
+        <div class="blitz-head">
+          <div class="b-clock"><svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52"/><circle class="bar" id="b-ring" cx="60" cy="60" r="52" stroke-dasharray="326.7" stroke-dashoffset="0"/></svg><span id="b-secs">60</span></div>
+          <div class="b-score"><small>Punkte</small><b id="b-score">0</b></div>
+          <div class="b-combo" id="b-combo"><small>Combo</small><b><span id="b-combo-n">0</span><i id="b-mult"></i></b><div class="combo-bar"><i id="b-combo-bar"></i></div></div>
+        </div>
+        <div class="duel-tag" id="blitz-tag"></div>
+        <div class="q-stage">
+          <div class="q-meta"><span class="q-count" id="b-count">#1</span><span class="q-dir" id="b-dir"></span></div>
+          <div class="q-card" id="b-card"><p class="q-prompt" id="b-prompt"></p></div>
+          <div class="options" id="b-options"></div>
+          <button class="link-btn" id="btn-blitz-stop">Abbrechen</button>
+        </div>
+      </div>
+      <div class="blitz-go" id="blitz-go" hidden><span></span></div>
+    </section>
+
+    <!-- Ergebnis -->
+    <section id="v-result" class="view">
+      <div class="result">
+        <div class="result-hero" id="result-hero"></div>
+        <div class="card result-score" id="result-score"></div>
+        <div class="card result-points" id="result-points"></div>
+        <div class="result-actions" id="result-actions"></div>
+        <div class="card review">
+          <h3>Nochmal anschauen</h3>
+          <ol id="review"></ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal-root"></div>
+  <div id="toast-root" aria-live="polite"></div>
+  <canvas id="confetti" aria-hidden="true"></canvas>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
