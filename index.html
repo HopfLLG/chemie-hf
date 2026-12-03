@@ -44,6 +44,7 @@
           <ul class="hero-points">
             <li><span>⚔️</span><div><b>Live-Duelle</b> – 10 Fragen gegen jemanden aus deiner Stufe oder der ganzen Schule</div></li>
             <li><span>⚡</span><div><b>Blitz-Runde</b> – 60 Sekunden, Combo-Multiplikator, Wochen-Highscore</div></li>
+            <li><span>👥</span><div><b>Blitz-Battle</b> – bis zu 8 Leute gleichzeitig mit Live-Rangliste</div></li>
             <li><span>🧪</span><div><b>Sammlung</b> – mach alle Begriffe deiner Stufe „stabil“</div></li>
             <li><span>📝</span><div><b>Klausur in Sicht?</b> Übe genau ein Unterrichtsvorhaben</div></li>
             <li><span>🏆</span><div><b>Stufen-Cup</b> – welche Stufe sammelt diese Woche die meisten Punkte?</div></li>
@@ -149,6 +150,17 @@
                 <button class="btn btn-blitz btn-xl" id="btn-blitz">⚡ Los – 60 Sekunden!</button>
                 <p class="muted small" id="blitz-mode-note"></p>
               </div>
+            </div>
+            <div class="card battle-card">
+              <div class="battle-head">
+                <div class="battle-icon" aria-hidden="true">👥</div>
+                <div>
+                  <h2>Blitz-Battle</h2>
+                  <p class="muted">Bis zu 8 Leute, <b>dieselben Fragen</b>, 60 Sekunden – mit Live-Rangliste. Platz 1 bekommt den größten Bonus.</p>
+                </div>
+              </div>
+              <div class="battle-list" id="battle-list"></div>
+              <button class="btn btn-primary" id="btn-battle-open">👥 Raum eröffnen</button>
             </div>
             <div class="panel-head" style="margin-top:20px"><h2>Wochen-Highscore</h2>
               <div class="seg small scope-seg" id="blitz-scope">
@@ -259,6 +271,7 @@
           <div class="b-combo" id="b-combo"><small>Combo</small><b><span id="b-combo-n">0</span><i id="b-mult"></i></b><div class="combo-bar"><i id="b-combo-bar"></i></div></div>
         </div>
         <div class="duel-tag" id="blitz-tag"></div>
+        <ol class="b-live" id="b-live" hidden></ol>
         <div class="q-stage">
           <div class="q-meta"><span class="q-count" id="b-count">#1</span><span class="q-dir" id="b-dir"></span></div>
           <div class="q-card" id="b-card"><p class="q-prompt" id="b-prompt"></p></div>
@@ -267,6 +280,20 @@
         </div>
       </div>
       <div class="blitz-go" id="blitz-go" hidden><span></span></div>
+    </section>
+
+    <!-- Blitz-Battle: Warteraum -->
+    <section id="v-room" class="view">
+      <div class="card room">
+        <p class="wiz-kicker">Blitz-Battle · Warteraum</p>
+        <h2>Wer ist dabei?</h2>
+        <div class="test-tag" id="room-mode"></div>
+        <div class="room-players" id="room-players"></div>
+        <p class="muted small" id="room-count"></p>
+        <div id="room-actions"></div>
+        <p class="muted small room-hint" id="room-hint"></p>
+        <button class="link-btn" id="btn-room-leave">Raum verlassen</button>
+      </div>
     </section>
 
     <!-- Ergebnis -->

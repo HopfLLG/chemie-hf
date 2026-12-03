@@ -43,6 +43,7 @@ const ACH = [
   { id: 'fast',   icon: '🏎️', name: 'Blitzmerker',           desc: '15 richtige in einer Blitz-Runde',      val: (m) => m.blitz_best_correct, goal: 15 },
   { id: 'cat',    icon: '⚗️', name: 'Katalysator',           desc: '50 Begriffe stabil',                    val: (m) => m.mastered, goal: 50 },
   { id: 'uv',     icon: '🎯', name: 'Vollständig umgesetzt', desc: 'Ein ganzes Unterrichtsvorhaben stabil', val: () => S.uvDone, goal: 1 },
+  { id: 'battle', icon: '👑', name: 'Laborleitung',          desc: 'Einen Blitz-Battle gewonnen',           val: (m) => m.battle_wins, goal: 1 },
   { id: 'lab',    icon: '🥼', name: 'Laborratte',            desc: '25 Duelle gespielt',                    val: (m) => m.duels, goal: 25 },
   { id: 'boom',   icon: '💥', name: 'Explosion',             desc: '7 Siege in Folge',                      val: (m) => m.best_streak, goal: 7 },
   { id: 'volt',   icon: '🔋', name: 'Hochspannung',          desc: '500 Punkte in einer Blitz-Runde',       val: (m) => m.blitz_best, goal: 500 },
@@ -68,6 +69,11 @@ const ERR = {
   MODE_MISMATCH: 'Ihr übt gerade nicht dasselbe – Duelle gibt es nur, wenn beide dieselben Begriffe üben.',
   BAD_MODE: 'Diese Auswahl geht nicht (zu wenige Begriffe oder höhere Stufe).',
   RUN_OVER: 'Die Blitz-Runde ist schon vorbei.',
+  BATTLE_GONE: 'Diesen Raum gibt es nicht mehr (schon gestartet oder geschlossen).',
+  BATTLE_FULL: 'Der Raum ist voll (8 Leute).',
+  TOO_FEW: 'Für einen Battle braucht ihr mindestens 2 Leute.',
+  NOT_HOST: 'Nur wer den Raum eröffnet hat, kann starten.',
+  NO_BATTLE: 'Dieser Battle wurde nicht gefunden.',
   NOT_AUTH: 'Du bist nicht angemeldet. Lade die Seite neu.',
   'Anonymous sign-ins are disabled': 'Lehrkraft: Bitte in Supabase „Allow anonymous sign-ins“ aktivieren.',
   'Failed to fetch': 'Keine Verbindung zum Server. Prüfe dein Internet.',
@@ -92,8 +98,9 @@ const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 const S = {
   me: null, levels: [], uvs: [], players: new Map(), online: new Map(), coll: null, uvDone: 0,
   arenaScope: 'level', blitzScope: 'level', board: 'level', tab: 'arena',
-  out: null, incoming: null, duel: null, run: null, lobbyChan: null, dbChan: null,
+  out: null, incoming: null, duel: null, run: null, room: null, battles: [], lobbyChan: null, dbChan: null,
 };
+const busy = () => !!(S.duel || S.run || S.out || S.room);
 
 const sb = (SUPABASE_URL.includes('DEIN-PROJEKT') ? null : createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: { persistSession: true, autoRefreshToken: true, storageKey: 'chemie-hf-auth' },
@@ -456,6 +463,9 @@ async function enterLobby() {
   subscribeLobby();
   checkPendingIncoming();
   loadCollection().then(() => { renderBadges(); checkAchievements(true); });
+  loadBattles();
+  clearInterval(S.battlePoll);
+  S.battlePoll = setInterval(() => { if (!busy()) loadBattles(); }, 20000);
   if (S.me.active_duel) startDuel(S.me.active_duel, { resume: true });
 }
 
@@ -497,11 +507,16 @@ function bindLobbyUI() {
   $('#btn-sound').onclick = () => Sound.toggle();
   $('#btn-settings').onclick = openSettings;
   $('#btn-blitz').onclick = startBlitz;
+  $('#btn-battle-open').onclick = openBattle;
+  $('#battle-list').onclick = (e) => { const b = e.target.closest('[data-battle]'); if (b) joinBattle(+b.dataset.battle); };
+  $('#btn-room-leave').onclick = leaveRoom;
   $('#arena-list').onclick = (e) => {
     const b = e.target.closest('[data-challenge]');
     if (b) challenge(b.dataset.challenge);
     const j = e.target.closest('[data-join]');
     if (j) joinAndChallenge(j.dataset.join);
+    const bt = e.target.closest('[data-battle]');
+    if (bt) joinBattle(+bt.dataset.battle);
     if (e.target.closest('[data-blitz]')) startBlitz();
     if (e.target.closest('[data-mode]')) openModeModal();
   };
@@ -625,9 +640,18 @@ function suggestions() {
     groups.get(k).people.push(p);
   }
   const list = [...groups.values()].sort((a, b) => b.people.length - a.people.length).slice(0, 3);
-  if (!list.length) return '';
+  const rooms = joinableBattles();
+  const roomHtml = rooms.map((b) => `
+    <div class="sg-row battle">
+      <span class="sg-icon">👥</span>
+      <div class="sg-txt"><b>${esc(b.host_name)}</b> hat einen <b>Blitz-Battle</b> eröffnet <span class="sg-topic">${esc(modeLabel(b.mode, b.mode_uv, b.level_key))}</span>
+        <div class="muted small">${plural(b.members.length, 'Person ist', 'Leute sind')} schon im Raum${b.mkey !== modeKey(me) ? ' · dein Thema wird dafür umgestellt' : ''}.</div>
+        <div class="sg-btns"><button class="btn btn-blitz btn-sm" data-battle="${b.id}">⚡ Mitmachen</button></div>
+      </div>
+    </div>`).join('');
+  if (!list.length) return roomHtml ? `<div class="suggest">${roomHtml}</div>` : '';
   const names = (ps) => ps.length === 1 ? `<b>${esc(ps[0].name)}</b> übt` : ps.length === 2 ? `<b>${esc(ps[0].name)}</b> und <b>${esc(ps[1].name)}</b> üben` : `<b>${esc(ps[0].name)}</b> und ${ps.length - 1} weitere üben`;
-  return `<div class="suggest">${list.map((g) => `
+  return `<div class="suggest">${roomHtml}${list.map((g) => `
     <div class="sg-row">
       <span class="sg-icon">💡</span>
       <div class="sg-txt">Gerade ${names(g.people)} <span class="sg-topic">${esc(modeLabel(g.mode, g.uv, g.lk))}</span>
@@ -639,7 +663,7 @@ function suggestions() {
 
 async function joinAndChallenge(pid) {
   const p = S.players.get(pid);
-  if (!p || S.out || S.duel || S.run) return;
+  if (!p || busy()) return;
   if (await saveMode(p.mode, p.mode === 'uv' ? p.mode_uv : null)) challenge(pid);
 }
 
@@ -721,6 +745,12 @@ function renderLadder() {
 
 function renderBlitzTab() {
   const me = S.me;
+  const rooms = joinableBattles();
+  $('#battle-list').innerHTML = rooms.length ? rooms.map((b) => `
+    <div class="br-row">
+      <span class="br-who"><b>${esc(b.host_name)}</b>s Raum<small>${esc(modeLabel(b.mode, b.mode_uv, b.level_key))} · ${b.members.length} dabei</small></span>
+      <button class="btn btn-blitz btn-sm" data-battle="${b.id}">Mitmachen</button>
+    </div>`).join('') : '<p class="muted small">Gerade ist kein Raum offen – eröffne einen und sag deinen Leuten Bescheid!</p>';
   const all = [...S.players.values()].filter((p) => S.blitzScope === 'all' || p.level_key === me.level_key);
   const list = all.filter((p) => weekBlitz(p) > 0).sort((a, b) => weekBlitz(b) - weekBlitz(a));
   const myRank = list.findIndex((p) => p.id === me.id) + 1;
@@ -740,7 +770,13 @@ async function renderHistory() {
   try {
     const h = await rpc('ch_my_history');
     const when = (t) => new Date(t).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' });
-    box.innerHTML = h.length ? h.slice(0, 30).map((r) => r.kind === 'blitz' ? `
+    box.innerHTML = h.length ? h.slice(0, 30).map((r) => r.kind === 'battle' ? `
+      <div class="h-row">
+        <span class="h-res blitz">${['🥇', '🥈', '🥉'][r.place - 1] || '👥'}</span>
+        <div><b>Blitz-Battle · Platz ${r.place} von ${r.n}</b><div class="muted small">${when(r.at)} · ${r.correct} richtig</div></div>
+        <span class="h-score">${r.score} P.</span>
+        <span class="pill ${r.delta > 0 ? 'good' : 'soft'}">${signed(r.delta ?? 0)}</span>
+      </div>` : r.kind === 'blitz' ? `
       <div class="h-row">
         <span class="h-res blitz">⚡</span>
         <div><b>Blitz-Runde · ${r.correct} richtig</b><div class="muted small">${when(r.at)} · beste Combo ${r.best}</div></div>
@@ -999,6 +1035,8 @@ function subscribeLobby() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'ch_challenges', filter: `to_player=eq.${S.me.id}` }, (p) => onIncoming(p.new))
     .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ch_challenges', filter: `from_player=eq.${S.me.id}` }, (p) => onOutgoingUpdate(p.new))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'ch_players' }, (p) => onPlayerChange(p.new))
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'ch_battles' }, () => loadBattlesSoon())
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'ch_battle_players' }, () => loadBattlesSoon())
     .subscribe();
 }
 function setPresence(status) { S.lobbyChan?.track({ status }).catch(() => {}); }
@@ -1006,7 +1044,7 @@ function setPresence(status) { S.lobbyChan?.track({ status }).catch(() => {}); }
 function onPlayerChange(row) {
   if (!row?.id) return;
   S.players.set(row.id, { ...S.players.get(row.id), ...row });
-  if (row.id === S.me.id && !S.duel && !S.run) {
+  if (row.id === S.me.id && !S.duel && !S.run && !S.room) {
     S.me = { ...S.me, ...row };
     renderMe();
   }
@@ -1016,7 +1054,7 @@ function onPlayerChange(row) {
 /* ---------- Herausfordern ---------- */
 async function challenge(pid) {
   const opp = S.players.get(pid);
-  if (!opp || S.out || S.duel || S.run) return;
+  if (!opp || busy()) return;
   Sound.play('tap');
   try {
     const id = await rpc('ch_create_challenge', { p_to: pid });
@@ -1069,7 +1107,7 @@ function onIncoming(row) {
     if (S.incoming?.id === row.id) { S.incoming = null; closeModal(); if (row.status === 'cancelled') toast('Die Herausforderung wurde zurückgezogen.'); }
     return;
   }
-  if (S.duel || S.run || S.incoming || S.out) return;
+  if (busy() || S.incoming) return;
   const from = S.players.get(row.from_player);
   if (!from) { loadPlayers().then(() => S.players.get(row.from_player) && onIncoming(row)); return; }
   S.incoming = row;
@@ -1437,32 +1475,27 @@ function levelUp(lvl) {
 /* =====================================================================
    Blitz-Runde
    ===================================================================== */
-async function startBlitz() {
-  if (S.duel || S.run || S.out) return;
-  closeModal();
-  const R = { id: null, score: 0, combo: 0, mult: 1, n: 0, end: 0, locked: true, over: false, q: null, raf: 0 };
-  S.run = R;
-  setPresence('duel');
+const newRun = (kind) => ({ kind, id: null, score: 0, combo: 0, mult: 1, n: 0, end: 0, locked: true, over: false, q: null, raf: 0, live: new Map() });
+const rpcNext = (R) => (R.kind === 'battle' ? rpc('ch_battle_next', { p_battle: R.id }) : rpc('ch_run_next', { p_run: R.id }));
+const rpcAnswer = (R, idx, choice) => (R.kind === 'battle'
+  ? rpc('ch_battle_answer', { p_battle: R.id, p_idx: idx, p_choice: choice })
+  : rpc('ch_run_answer', { p_run: R.id, p_idx: idx, p_choice: choice }));
+
+function prepRunView(label, battle) {
   show('blitz');
-  $('#blitz-tag').textContent = modeLabel(S.me.mode, S.me.mode_uv, S.me.level_key);
+  $('#blitz-tag').textContent = (battle ? '👥 Blitz-Battle · ' : '') + label;
   $('#b-score').textContent = '0';
   updateCombo(0, 1);
   $('#b-secs').textContent = BLITZ_SECS;
   $('#b-ring').style.strokeDashoffset = 0;
   $('#b-prompt').textContent = '';
   $('#b-options').innerHTML = '';
-  const go = $('#blitz-go');
-  go.hidden = false;
-  for (const t of ['3', '2', '1', 'Los!']) {
-    go.innerHTML = `<span>${t}</span>`;
-    Sound.play(t === 'Los!' ? 'go' : 'tick');
-    await sleep(t === 'Los!' ? 380 : 560);
-  }
-  go.hidden = true;
-  if (S.run !== R || R.over) return;
-  try {
-    R.id = await rpc('ch_run_start');
-  } catch (e) { toast(errText(e)); S.run = null; setPresence('idle'); show('lobby'); return; }
+  $('#b-live').hidden = !battle;
+  $('#b-live').innerHTML = '';
+  $('#btn-blitz-stop').textContent = battle ? 'Battle verlassen' : 'Abbrechen';
+}
+
+function beginRun(R) {
   R.end = performance.now() + BLITZ_SECS * 1000;
   const tick = () => {
     if (S.run !== R || R.over) return;
@@ -1477,6 +1510,197 @@ async function startBlitz() {
   nextBlitz();
 }
 
+async function startBlitz() {
+  if (busy()) return;
+  closeModal();
+  const R = newRun('solo');
+  S.run = R;
+  setPresence('duel');
+  prepRunView(modeLabel(S.me.mode, S.me.mode_uv, S.me.level_key), false);
+  const go = $('#blitz-go');
+  go.hidden = false;
+  for (const t of ['3', '2', '1', 'Los!']) {
+    go.innerHTML = `<span>${t}</span>`;
+    Sound.play(t === 'Los!' ? 'go' : 'tick');
+    await sleep(t === 'Los!' ? 380 : 560);
+  }
+  go.hidden = true;
+  if (S.run !== R || R.over) return;
+  try {
+    R.id = await rpc('ch_run_start');
+  } catch (e) { toast(errText(e)); S.run = null; setPresence('idle'); show('lobby'); return; }
+  beginRun(R);
+}
+
+/* =====================================================================
+   Blitz-Battle: Räume
+   ===================================================================== */
+let battlesTimer, knownBattles = null;
+function loadBattlesSoon() { clearTimeout(battlesTimer); battlesTimer = setTimeout(loadBattles, 300); }
+async function loadBattles() {
+  if (!S.me) return;
+  try { S.battles = (await rpc('ch_battle_list')) || []; } catch { S.battles = []; }
+  // neuer Raum, bei dem ich mitmachen kann? → kurz Bescheid geben
+  const ids = new Set(S.battles.map((b) => b.id));
+  if (knownBattles && !busy()) {
+    const fresh = joinableBattles().find((b) => !knownBattles.has(b.id));
+    if (fresh && $('#v-lobby').classList.contains('is-active')) {
+      Sound.play('ping');
+      toast(`👥 ${fresh.host_name} hat einen Blitz-Battle eröffnet – mach mit!`, 4500);
+    }
+  }
+  knownBattles = ids;
+  renderArena();
+  if (S.tab === 'blitz') renderBlitzTab();
+}
+function joinableBattles() {
+  const me = S.me;
+  if (!me) return [];
+  const myRank = levelInfo(me.level_key).rank;
+  return (S.battles || []).filter((b) => !(b.members || []).includes(me.id)
+    && (b.mode === 'stufe' ? b.level_key === me.level_key : b.mode === 'uv' ? (uvById(b.mode_uv)?.rank ?? 99) <= myRank : true));
+}
+
+async function openBattle() {
+  if (busy()) return;
+  try { const id = await rpc('ch_battle_open'); Sound.play('go'); enterRoom(id); } catch (e) { toast(errText(e)); }
+}
+async function joinBattle(id) {
+  if (busy()) return;
+  const b = S.battles.find((x) => x.id === id);
+  if (b && b.mkey !== modeKey(S.me) && !(await saveMode(b.mode, b.mode === 'uv' ? b.mode_uv : null))) return;
+  try { await rpc('ch_battle_join', { p_battle: id }); Sound.play('go'); enterRoom(id); } catch (e) { toast(errText(e)); loadBattles(); }
+}
+function enterRoom(id) {
+  closeModal();
+  const R = { id, chan: null, poll: null, started: false, count: 0 };
+  S.room = R;
+  setPresence('duel');
+  $('#room-players').innerHTML = '';
+  $('#room-actions').innerHTML = '';
+  show('room');
+  R.chan = sb.channel(`chemie-room-${id}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'ch_battles', filter: `id=eq.${id}` }, () => refreshRoom())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'ch_battle_players', filter: `battle_id=eq.${id}` }, () => refreshRoom())
+    .subscribe();
+  R.poll = setInterval(refreshRoom, 2500);
+  refreshRoom();
+}
+function closeRoom() {
+  const R = S.room;
+  if (!R) return;
+  clearInterval(R.poll);
+  if (R.chan) sb.removeChannel(R.chan);
+  S.room = null;
+}
+async function leaveRoom() {
+  const R = S.room;
+  if (!R) return;
+  closeRoom();
+  await rpc('ch_battle_leave', { p_battle: R.id }).catch(() => {});
+  setPresence('idle');
+  show('lobby');
+  loadBattles();
+}
+async function refreshRoom() {
+  const R = S.room;
+  if (!R) return;
+  const [{ data: b }, { data: ps }] = await Promise.all([
+    sb.from('ch_battles').select('*').eq('id', R.id).maybeSingle(),
+    sb.from('ch_battle_players').select('player_id,name,hue,joined_at').eq('battle_id', R.id).order('joined_at'),
+  ]);
+  if (S.room !== R) return;
+  if (!b || b.status === 'cancelled') {
+    closeRoom(); setPresence('idle'); show('lobby'); loadBattles();
+    toast('Der Raum wurde geschlossen.');
+    return;
+  }
+  if (b.status !== 'open') {
+    if (!R.started) { R.started = true; closeRoom(); startBattleRun(b); }
+    return;
+  }
+  if ((ps || []).length > R.count && R.count) Sound.play('tap');
+  R.count = (ps || []).length;
+  renderRoom(b, ps || []);
+}
+function renderRoom(b, ps) {
+  const isHost = b.host === S.me.id;
+  const host = ps.find((p) => p.player_id === b.host);
+  $('#room-mode').textContent = modeLabel(b.mode, b.mode_uv, b.level_key);
+  $('#room-players').innerHTML = ps.map((p) => `
+    <div class="rp ${p.player_id === S.me.id ? 'me' : ''}">${avatar({ name: p.name, hue: p.hue })}<b>${esc(p.name)}</b>
+      ${p.player_id === b.host ? '<span class="crown" title="hat den Raum eröffnet">👑</span>' : ''}</div>`).join('')
+    + Array.from({ length: Math.max(0, 4 - ps.length) }, () => '<div class="rp free"><span class="avatar ghost">?</span><b>frei</b></div>').join('');
+  $('#room-count').textContent = `${ps.length} von max. 8 dabei`;
+  $('#room-actions').innerHTML = isHost
+    ? `<button class="btn btn-blitz btn-xl" id="room-start" ${ps.length < 2 ? 'disabled' : ''}>⚡ Battle starten${ps.length >= 2 ? ` (${ps.length})` : ''}</button>`
+    : `<div class="room-wait"><div class="flask"></div><span>Warte, bis <b>${esc(host?.name || 'die Gastgeberin / der Gastgeber')}</b> startet…</span></div>`;
+  $('#room-hint').innerHTML = isHost
+    ? (ps.length < 2 ? 'Ihr braucht mindestens 2 Leute. Dein Raum erscheint bei allen, die dasselbe üben, in der <b>Arena</b> und im <b>Blitz-Tab</b> – sag Bescheid!'
+      : 'Alle da? Dann los! Bis zum Start können noch weitere dazukommen.')
+    : 'Gleich geht\'s los – alle bekommen <b>dieselben Fragen</b>, 60 Sekunden lang.';
+  const st = $('#room-start');
+  if (st) st.onclick = async () => {
+    st.disabled = true;
+    try { await rpc('ch_battle_start', { p_battle: b.id }); refreshRoom(); } catch (e) { toast(errText(e)); st.disabled = false; }
+  };
+}
+
+/* ---------- Battle spielen ---------- */
+async function startBattleRun(b) {
+  const R = newRun('battle');
+  R.id = b.id;
+  S.run = R;
+  setPresence('duel');
+  prepRunView(modeLabel(b.mode, b.mode_uv, b.level_key), true);
+  R.chan = sb.channel(`chemie-live-${b.id}`)
+    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'ch_battle_players', filter: `battle_id=eq.${b.id}` }, (p) => onLive(R, p.new))
+    .subscribe();
+  R.poll = setInterval(() => loadLive(R), 2500);
+  loadLive(R);
+  let q;
+  try { q = await rpc('ch_battle_next', { p_battle: b.id }); } catch (e) { toast(errText(e)); return endBlitz(true); }
+  if (q.done) return endBlitz(q.cancelled);
+  // Countdown nach der Startzeit des Servers – alle beginnen gleichzeitig
+  const go = $('#blitz-go');
+  go.hidden = false;
+  const target = performance.now() + (q.wait || 0) * 1000;
+  let last = null;
+  for (;;) {
+    const left = target - performance.now();
+    if (left <= 0) break;
+    const n = Math.ceil(left / 1000);
+    if (n !== last) { go.innerHTML = `<span>${n}</span>`; Sound.play('tick'); last = n; }
+    await sleep(Math.min(left, (left % 1000) || 1000));
+  }
+  go.innerHTML = '<span>Los!</span>';
+  Sound.play('go');
+  await sleep(350);
+  go.hidden = true;
+  if (S.run !== R || R.over) return;
+  beginRun(R);
+}
+
+async function loadLive(R) {
+  const { data } = await sb.from('ch_battle_players').select('player_id,name,hue,score,correct').eq('battle_id', R.id);
+  if (S.run !== R || !data) return;
+  data.forEach((row) => R.live.set(row.player_id, row));
+  renderLive(R);
+}
+function onLive(R, row) {
+  if (S.run !== R || !row?.player_id) return;
+  R.live.set(row.player_id, { ...R.live.get(row.player_id), ...row });
+  renderLive(R);
+}
+function renderLive(R) {
+  const mine = R.live.get(S.me.id);
+  if (mine) mine.score = Math.max(mine.score, R.score);
+  const list = [...R.live.values()].sort((a, b) => b.score - a.score || b.correct - a.correct);
+  $('#b-live').innerHTML = list.map((p, i) => `
+    <li class="${p.player_id === S.me.id ? 'me' : ''} ${i === 0 && p.score > 0 ? 'lead' : ''}">
+      <span class="lr">${i === 0 && p.score > 0 ? '👑' : i + 1}</span><b>${esc(p.name)}</b><span class="ls">${p.score}</span></li>`).join('');
+}
+
 function updateCombo(combo, mult) {
   $('#b-combo-n').textContent = combo;
   $('#b-mult').textContent = mult > 1 ? `×${mult}` : '';
@@ -1489,9 +1713,10 @@ async function nextBlitz() {
   const R = S.run;
   if (!R || R.over) return;
   let q;
-  try { q = await rpc('ch_run_next', { p_run: R.id }); } catch (e) { toast(errText(e)); return endBlitz(); }
+  try { q = await rpcNext(R); } catch (e) { toast(errText(e)); return endBlitz(); }
   if (S.run !== R || R.over) return;
   if (q.done) return endBlitz();
+  if (q.wait) { await sleep(q.wait * 1000); return nextBlitz(); }
   R.end = Math.min(R.end, performance.now() + q.left * 1000 + 300);
   R.q = q; R.locked = false; R.n = q.idx + 1;
   $('#b-count').innerHTML = `#${R.n}` + (q.bonus > 1 ? ` <span class="pill gold q-bonus">${'⭐'.repeat(q.bonus - 1)} ×${q.bonus}</span>` : '');
@@ -1504,7 +1729,7 @@ async function blitzAnswer(choice) {
   R.locked = true;
   $$('#b-options .opt').forEach((b) => { b.disabled = true; });
   let r;
-  try { r = await rpc('ch_run_answer', { p_run: R.id, p_idx: R.q.idx, p_choice: choice }); } catch (e) {
+  try { r = await rpcAnswer(R, R.q.idx, choice); } catch (e) {
     if (String(e.message).includes('RUN_OVER')) return endBlitz();
     toast(errText(e)); R.locked = false; return nextBlitz();
   }
@@ -1522,6 +1747,7 @@ async function blitzAnswer(choice) {
   animateNumber($('#b-score'), R.score, r.score, 400);
   R.score = r.score; R.combo = r.combo; R.mult = r.mult;
   updateCombo(r.combo, r.mult);
+  if (R.kind === 'battle') renderLive(R);
   await sleep(r.correct ? 380 : 1400);
   if (S.run !== R || R.over) return;
   if (performance.now() >= R.end) return endBlitz();
@@ -1533,6 +1759,8 @@ async function endBlitz(aborted = false) {
   if (!R || R.over) return;
   R.over = true;
   cancelAnimationFrame(R.raf);
+  clearInterval(R.poll);
+  if (R.chan) sb.removeChannel(R.chan);
   $('#v-blitz').classList.remove('hurry');
   $$('#b-options .opt').forEach((b) => { b.disabled = true; });
   if (aborted || !R.id) { S.run = null; setPresence('idle'); show('lobby'); return; }
@@ -1541,10 +1769,12 @@ async function endBlitz(aborted = false) {
   $('#blitz-go').innerHTML = '<span>Zeit!</span>';
   Sound.play('tick');
   let res = null;
-  for (let i = 0; i < 8 && !res; i++) {
-    try { res = await rpc('ch_run_result', { p_run: R.id }); } catch (e) {
+  for (let i = 0; i < 10 && !res; i++) {
+    try {
+      res = await (R.kind === 'battle' ? rpc('ch_battle_result', { p_battle: R.id }) : rpc('ch_run_result', { p_run: R.id }));
+    } catch (e) {
       if (!String(e.message).includes('NOT_FINISHED')) { toast(errText(e)); break; }
-      await sleep(700);
+      await sleep(800);
     }
   }
   $('#blitz-go').hidden = true;
@@ -1555,7 +1785,7 @@ async function endBlitz(aborted = false) {
   await loadPlayers();
   renderLists(); renderMe();
   if (!res) { show('lobby'); return; }
-  showBlitzResult(res, before);
+  if (R.kind === 'battle') showBattleResult(res, before); else showBlitzResult(res, before);
 }
 
 function showBlitzResult(r, before) {
@@ -1591,6 +1821,46 @@ function showBlitzResult(r, before) {
   afterResult(queue);
 }
 
+function showBattleResult(r, before) {
+  const ps = r.players || [];
+  const mine = ps.find((p) => p.id === S.me.id) || { place: ps.length, score: 0, correct: 0, bonus: 0, gained: 0 };
+  const n = ps.length;
+  const others = n - 1;
+  const hero = mine.place === 1 && mine.score > 0
+    ? ['👑', '1. Platz!', `Du hast den Blitz-Battle gegen ${plural(others, 'Person', 'Leute')} gewonnen!`]
+    : mine.place === 2 ? ['🥈', '2. Platz!', 'Ganz knapp – beim nächsten Mal holst du dir die Krone.']
+      : mine.place === 3 ? ['🥉', '3. Platz!', 'Auf dem Treppchen – stark!']
+        : ['🧪', `Platz ${mine.place}`, 'Dranbleiben – jede Runde macht dich schneller!'];
+  $('#result-hero').className = `result-hero ${mine.place === 1 ? 'win' : 'blitz'}`;
+  $('#result-hero').innerHTML = `<div class="emblem">${hero[0]}</div><h1>${hero[1]}</h1><p>${hero[2]}</p>`;
+  $('#result-score').className = 'card result-score battle-rank';
+  $('#result-score').innerHTML = `<ol>${ps.map((p, i) => `
+    <li class="${p.id === S.me.id ? 'me' : ''}" style="animation-delay:${i * 90}ms">
+      <span class="medal">${['🥇', '🥈', '🥉'][p.place - 1] || p.place}</span>${avatar(p)}
+      <span class="bn"><b>${esc(p.name)}</b><small>${p.correct} richtig · beste Combo ${p.best_combo}</small></span>
+      <span class="num">${p.score}</span></li>`).join('')}</ol>`;
+  const notes = [];
+  if (mine.bonus) notes.push(`+${mine.bonus} Begriffs-Bonus`);
+  const placeBonus = mine.score > 0 ? 5 * (n - mine.place) : 0;
+  if (placeBonus && mine.counted !== false) notes.push(`+${placeBonus} Platz-Bonus`);
+  if (mine.counted === false) notes.push('Heute schon 5 Battles – dieser zählt nur noch zum Spaß.');
+  const queue = pointsCard(before, mine.gained ?? 0, notes);
+  const wrong = (r.review || []).filter((x) => !x.ok);
+  $('#review').innerHTML = (wrong.length ? wrong : r.review || []).map((x) => `
+    <li><span class="mark ${x.ok ? 'ok' : 'ko'}">${x.ok ? '✓' : '✗'}</span>
+      <div><div class="q">${esc(x.term)}</div><div class="a">${esc(x.definition)}</div></div><span></span></li>`).join('')
+    || '<li><span></span><div class="muted">Keine Fragen beantwortet.</div><span></span></li>';
+  $('.review h3').textContent = wrong.length ? 'Das übst du nochmal:' : 'Alles richtig – stark!';
+  $('#result-actions').innerHTML = '<button class="btn btn-blitz" id="btn-again">👥 Neuer Battle</button><button class="btn btn-ghost" id="btn-back">Zur Lobby</button>';
+  $('#btn-back').onclick = () => { show('lobby'); $('.review h3').textContent = 'Nochmal anschauen'; Sound.play('tap'); };
+  $('#btn-again').onclick = () => { $('.review h3').textContent = 'Nochmal anschauen'; show('lobby'); openBattle(); };
+  show('result');
+  Sound.play(mine.place === 1 ? 'win' : mine.place <= 3 ? 'right' : 'tap');
+  if (mine.place === 1 && mine.score > 0) confetti();
+  afterResult(queue);
+  loadBattles();
+}
+
 /* ---------- Tastatur & Klicks ---------- */
 $('#options').addEventListener('click', (e) => { const b = e.target.closest('.opt'); if (b && !b.disabled) answer(+b.dataset.i); });
 $('#b-options').addEventListener('click', (e) => { const b = e.target.closest('.opt'); if (b && !b.disabled) blitzAnswer(+b.dataset.i); });
@@ -1616,6 +1886,9 @@ $('#btn-forfeit').addEventListener('click', () => {
     showWaiting();
   };
 });
-$('#btn-blitz-stop').addEventListener('click', () => endBlitz(true));
+$('#btn-blitz-stop').addEventListener('click', () => {
+  if (S.run?.kind === 'battle' && !confirm('Battle wirklich verlassen? Deine Punkte bis jetzt bleiben stehen.')) return;
+  endBlitz(true);
+});
 
 init();
